@@ -61,10 +61,20 @@ models:
       copied in for filtering; facts carry module_presentation_key separately.
       Weights within a presentation do not always add up to 100: module CCC
       has two exams adding up to 200, and module GGG weights coursework 0.
+      Due days for the 11 exams with no date in the source are imputed as the
+      last day of the presentation, following the OULAD documentation
+      (research.stem.open.ac.uk/ouanalyse/open-dataset-more, Data description,
+      assessments.csv): "If the information about the final exam date is
+      missing, it is at the end of the last presentation week."
+      is_due_day_imputed marks them.
     data_tests:
       - dbt_utils.equal_rowcount:
           arguments:
             compare_model: ref('stg_oulad__assessments')
+      # Only exams may have an imputed due day.
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "is_exam or not is_due_day_imputed"
     columns:
       - name: assessment_key
         description: '{{ doc("surrogate_key") }}'
@@ -94,19 +104,21 @@ models:
       - name: due_day
         description: >
           Due day of the assessment. {{ doc("day_offset") }}
-          Null for 11 exams with no date in the source.
-        data_tests:
-          - not_null:
-              config:
-                where: "assessment_type <> 'Exam'"
+          For the 11 exams with no date in the source, imputed as the
+          presentation length in days (the end of the last presentation week,
+          per the OULAD documentation); see is_due_day_imputed.
+        data_tests: [not_null]
+      - name: is_due_day_imputed
+        description: >
+          True if due_day was missing in the source and set to the last day of
+          the presentation (11 exams on the full data). False if it comes
+          from the source.
+        data_tests: [not_null]
       - name: due_date
         description: >
-          Calendar due date: presentation start date plus due_day. Null when
-          due_day is null; it is not estimated.
-        data_tests:
-          - not_null:
-              config:
-                where: "assessment_type <> 'Exam'"
+          Calendar due date: presentation start date plus due_day. Imputed
+          where is_due_day_imputed is true.
+        data_tests: [not_null]
 
   - name: dim_learning_material
     description: >
@@ -188,3 +200,218 @@ models:
       - name: is_weekend
         description: True on Saturdays and Sundays.
         data_tests: [not_null]
+
+  - name: fct_daily_learning_activity
+    description: >
+      Daily VLE activity (periodic snapshot fact). Grain: one row per learner
+      per module presentation per learning material per day. Key: learner_id +
+      module_presentation_key + learning_material_key + activity_date. 8,459,320
+      rows on the full data. Repeated source rows: studentVle has 10,655,280
+      rows but only 8,459,320 distinct (learner, presentation, material, day)
+      combinations; the other 2,195,960 rows repeat one. Of those, 787,170 are
+      exact duplicates (same click count) and 1,408,790 have a different click
+      count. Nothing in the data says whether repeats are errors or separate
+      sessions, so every row is summed: clicks keeps every published click,
+      and source_row_count shows how many source rows each fact row combines.
+      Observation (full data): source_row_count is 1 for 6,844,815 rows, 2
+      for 1,311,841, 3 for 168,742, 4 for 41,322, 5 for 40,822 and 6 for
+      51,410, then drops to 275 rows at 7 (68 at 8, 20 at 9, 5 at 10). The
+      bump at 6 and the sharp drop at 7 do not look like a natural pattern
+      of repeat visits, and may come from how the data was exported. It does
+      not change the decision to sum.
+      A row exists only for days with at least one click; days with no
+      activity have no row. learner_key (to the SCD2 dim_learner) is added in
+      step 5.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [learner_id, module_presentation_key, learning_material_key, activity_date]
+    columns:
+      - name: module_presentation_key
+        description: Foreign key to dim_module_presentation.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_module_presentation')
+                field: module_presentation_key
+      - name: learning_material_key
+        description: Foreign key to dim_learning_material.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_learning_material')
+                field: learning_material_key
+      - name: learner_id
+        description: '{{ doc("learner_id") }} Replaced by learner_key (to dim_learner) in step 5.'
+        data_tests: [not_null]
+      - name: activity_date
+        description: Calendar date of the activity (presentation start date plus activity_day). Foreign key to dim_date.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
+      - name: activity_day
+        description: Day of the activity. {{ doc("day_offset") }}
+        data_tests: [not_null]
+      - name: clicks
+        description: >
+          Total clicks by the learner on the material that day, summed over
+          every source row for that day (including repeated rows). Additive
+          across all dimensions.
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 1
+      - name: source_row_count
+        description: >
+          Number of studentVle rows summed into this row. 1 for most rows;
+          above 1 where the source repeats the grain. Use it to filter or
+          check repeated rows, not as a measure of activity.
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 1
+
+  - name: fct_assessment_submissions
+    description: >
+      Assessment submissions (transaction fact). Grain: one row per learner
+      per assessment submitted. Key: learner_id + assessment_key. 173,912 rows
+      on the full data; assessments a learner did not submit have no row.
+      Banked results (carried over from an earlier presentation; 1,909 on the
+      full data) always have submitted_day -1 in the source, a placeholder, so
+      their submitted_date, days_late and is_on_time are null. Exams with no
+      date in the source use the imputed due day from dim_assessment
+      (is_due_day_imputed). Summing weighted_score per learner does not give a
+      final grade: coursework and exams each add up to 100 per presentation
+      (exams 200 in module CCC, where no learner sat the second exam), and
+      module GGG weights coursework 0. Known source issue, tested with
+      severity warn: 588 non-banked submissions (full data) are dated after
+      the learner unregistered. A matching test for submissions dated before
+      registration finds none once banked results are excluded (all 115
+      raw cases are banked placeholders). For the 2,865 submissions on exams
+      with an imputed due day, 2,860 are on time and 5 late, with a median of
+      20 days before the end of the presentation, so the imputed date is a
+      generous deadline; filter on is_due_day_imputed to exclude them.
+      learner_key (to the SCD2 dim_learner) is added in step 5.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [learner_id, assessment_key]
+      - dbt_utils.equal_rowcount:
+          arguments:
+            compare_model: ref('stg_oulad__student_assessment')
+    columns:
+      - name: assessment_key
+        description: Foreign key to dim_assessment.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_assessment')
+                field: assessment_key
+      - name: module_presentation_key
+        description: Foreign key to dim_module_presentation.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_module_presentation')
+                field: module_presentation_key
+      - name: learner_id
+        description: '{{ doc("learner_id") }} Replaced by learner_key (to dim_learner) in step 5.'
+        data_tests: [not_null]
+      - name: submitted_day
+        description: >
+          Day the work was submitted, as in the source. {{ doc("day_offset") }}
+          Always -1 for banked results (a placeholder, not a real day).
+        data_tests: [not_null]
+      - name: submitted_date
+        description: Calendar date submitted (presentation start date plus submitted_day). Foreign key to dim_date. Null for banked results.
+        data_tests:
+          - not_null:
+              config:
+                where: "not is_banked"
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
+      - name: is_banked
+        description: True if the result was carried over from an earlier presentation of the module.
+        data_tests: [not_null]
+      - name: score
+        description: Score out of 100. Null for 173 TMA submissions with no score in the source.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 100
+      - name: weighted_score
+        description: >
+          Points the submission adds to its presentation: score x weight_pct /
+          100. Between 0 and score. Null when score is null. 0 for
+          assessments weighted 0. Do not sum across coursework and exams as a
+          final grade (see the model description).
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 100
+      - name: days_late
+        description: >
+          submitted_day minus the assessment's due_day. Positive = days late,
+          0 = on the due day, negative = days early. Null for banked results.
+          Uses the imputed due day where is_due_day_imputed is true.
+        data_tests:
+          - not_null:
+              config:
+                where: "not is_banked"
+      - name: is_on_time
+        description: >
+          True if submitted on or before the due day (days_late <= 0). Null for
+          banked results. Uses the imputed due day where is_due_day_imputed is
+          true.
+        data_tests:
+          - not_null:
+              config:
+                where: "not is_banked"
+      - name: is_due_day_imputed
+        description: True if the assessment's due day was missing in the source and imputed (exams only). Filter on it to see on-time figures without imputed dates.
+        data_tests: [not_null]
+
+unit_tests:
+  - name: test_fct_assessment_submissions_measures
+    description: >
+      Checks weighted_score, days_late, is_on_time and submitted_date on
+      hand-made rows: early, on the due day, late, banked, an exam with an
+      imputed due day, and a missing score.
+    model: fct_assessment_submissions
+    given:
+      - input: ref('stg_oulad__student_assessment')
+        rows:
+          - {assessment_id: 1, learner_id: 101, submitted_day: 18, is_banked: false, score: 78}    # 1 day early
+          - {assessment_id: 1, learner_id: 102, submitted_day: 19, is_banked: false, score: 60}    # on the due day
+          - {assessment_id: 1, learner_id: 103, submitted_day: 25, is_banked: false, score: 50}    # 6 days late
+          - {assessment_id: 1, learner_id: 104, submitted_day: -1, is_banked: true, score: 80}     # banked
+          - {assessment_id: 2, learner_id: 101, submitted_day: 270, is_banked: false, score: 90}   # exam, imputed due day 268, late
+          - {assessment_id: 1, learner_id: 105, submitted_day: 10, is_banked: false, score: null}  # no score
+      - input: ref('dim_assessment')
+        rows:
+          - {assessment_key: 'a1', assessment_id: 1, module_code: 'AAA', presentation_code: '2013J', weight_pct: 10, due_day: 19, is_due_day_imputed: false}
+          - {assessment_key: 'a2', assessment_id: 2, module_code: 'AAA', presentation_code: '2013J', weight_pct: 100, due_day: 268, is_due_day_imputed: true}
+      - input: ref('int_presentation_calendar')
+        rows:
+          - {module_code: 'AAA', presentation_code: '2013J', presentation_start_date: '2013-10-01'}
+    expect:
+      rows:
+        - {learner_id: 101, assessment_key: 'a1', submitted_date: '2013-10-19', weighted_score: 7.8, days_late: -1, is_on_time: true, is_due_day_imputed: false}
+        - {learner_id: 102, assessment_key: 'a1', submitted_date: '2013-10-20', weighted_score: 6.0, days_late: 0, is_on_time: true, is_due_day_imputed: false}
+        - {learner_id: 103, assessment_key: 'a1', submitted_date: '2013-10-26', weighted_score: 5.0, days_late: 6, is_on_time: false, is_due_day_imputed: false}
+        - {learner_id: 104, assessment_key: 'a1', submitted_date: null, weighted_score: 8.0, days_late: null, is_on_time: null, is_due_day_imputed: false}
+        - {learner_id: 101, assessment_key: 'a2', submitted_date: '2014-06-28', weighted_score: 90.0, days_late: 2, is_on_time: false, is_due_day_imputed: true}
+        - {learner_id: 105, assessment_key: 'a1', submitted_date: '2013-10-11', weighted_score: null, days_late: -9, is_on_time: true, is_due_day_imputed: false}
