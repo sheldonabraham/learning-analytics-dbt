@@ -1,0 +1,27 @@
+# Raw OULAD CSVs (studentVle.csv alone is ~10M rows). data/sample/ IS committed for CI.
+data/raw/
+
+# DuckDB warehouse files (rebuilt by dbt build)
+*.duckdb
+*.duckdb.wal
+
+# Python virtual environment and caches
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# dbt build artefacts
+target/
+dbt_packages/
+logs/
+.user.yml
+
+# Local secrets and environment overrides
+.env
+
+# OS and editor clutter
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

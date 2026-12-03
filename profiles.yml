@@ -1,0 +1,15 @@
+# dbt connection profile. DuckDB is a local file, so there are no secrets here
+# and this file is safe to commit. dbt finds it because it sits in the project root.
+learning_analytics:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      # Full OULAD data, built locally. Override with the DUCKDB_PATH env var.
+      path: "{{ env_var('DUCKDB_PATH', 'learning_analytics.duckdb') }}"
+      threads: 4
+    ci:
+      type: duckdb
+      # Sample data only (one module), used by GitHub Actions.
+      path: "{{ env_var('DUCKDB_PATH', 'learning_analytics_ci.duckdb') }}"
+      threads: 4

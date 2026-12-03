@@ -1,0 +1,16 @@
+name: learning_analytics
+version: "1.0.0"
+
+# Must match the top-level key in profiles.yml.
+profile: learning_analytics
+
+model-paths: ["models"]
+analysis-paths: ["analyses"]
+test-paths: ["tests"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
+
+clean-targets:
+  - "target"
+  - "dbt_packages"
