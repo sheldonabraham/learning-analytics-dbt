@@ -1,0 +1,39 @@
+version: 2
+
+sources:
+  - name: oulad
+    description: >
+      Open University Learning Analytics Dataset (OULAD), CC-BY 4.0
+      (Kuzilek, Hlosta and Zdrahal, 2017). Seven CSV files read directly from
+      disk by DuckDB; nothing is loaded into the warehouse first. Every column
+      is read as text, so that staging models do all type casting explicitly
+      and the source marker for missing values ('?') reaches them unchanged.
+      The folder comes from the oulad_data_path variable: data/raw (full
+      data) by default, data/sample (module AAA only) in CI.
+    meta:
+      external_location: "read_csv('{{ var('oulad_data_path') }}/{identifier}.csv', header = true, all_varchar = true)"
+    tables:
+      - name: courses
+        identifier: courses
+        description: One row per module presentation, with its length in days.
+      - name: assessments
+        identifier: assessments
+        description: One row per assessment, with its type, due day and weight.
+      - name: vle
+        identifier: vle
+        description: One row per learning material in the virtual learning environment (VLE).
+      - name: student_info
+        identifier: studentInfo
+        description: One row per learner per module presentation, with demographics and final result.
+      - name: student_registration
+        identifier: studentRegistration
+        description: One row per learner per module presentation, with registration and unregistration days.
+      - name: student_assessment
+        identifier: studentAssessment
+        description: One row per learner per assessment submitted, with the score.
+      - name: student_vle
+        identifier: studentVle
+        description: >
+          Daily click records per learner per material. About 10.6 million rows
+          on the full data. Has no unique key: 787,170 rows are exact
+          duplicates of another row (see stg_oulad__student_vle).
