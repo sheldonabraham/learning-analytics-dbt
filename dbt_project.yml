@@ -14,3 +14,13 @@ snapshot-paths: ["snapshots"]
 clean-targets:
   - "target"
   - "dbt_packages"
+
+vars:
+  # Folder the OULAD CSVs are read from. Full data locally; CI overrides it with
+  # --vars '{oulad_data_path: data/sample}'.
+  oulad_data_path: data/raw
+
+models:
+  learning_analytics:
+    staging:
+      +materialized: view
