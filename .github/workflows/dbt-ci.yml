@@ -1,0 +1,60 @@
+# Builds and tests the whole dbt project against the committed AAA sample
+# (data/sample) on every pull request to main and every push to main.
+# A pull request cannot merge into main unless this check passes (required
+# status check in the "Protect main" ruleset).
+
+name: dbt CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+# The job only needs to read the code.
+permissions:
+  contents: read
+
+# A new push to the same branch cancels the run still in progress.
+concurrency:
+  group: dbt-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dbt-build:
+    # This name is the status check that the main ruleset requires.
+    name: dbt build (AAA sample)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install pinned requirements
+        run: pip install -r requirements.txt
+
+      - name: Install dbt packages
+        run: dbt deps
+
+      - name: Check the connection
+        run: dbt debug --target ci
+
+      # Seeds, snapshot, models, data tests and unit tests, on the sample.
+      # Fails on any test with severity error; warn-level tests (known source
+      # issues) are reported but do not fail the build.
+      # The command is in a block (|) because "key: value" inside --vars would
+      # otherwise be read as YAML.
+      - name: dbt build on the AAA sample
+        run: |
+          dbt build --target ci --vars '{oulad_data_path: data/sample}'
