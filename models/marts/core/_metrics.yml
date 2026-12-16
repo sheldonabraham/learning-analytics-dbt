@@ -1,0 +1,128 @@
+# Metric definitions. Each description says what is counted, the
+# denominator, what is left out and which dimensions make sense, so a person
+# or an AI agent can use the metric without reading the SQL.
+
+metrics:
+
+  # ------------------------------------------------------ base counts
+
+  - name: enrolments
+    label: Enrolments
+    description: Number of enrolments (one learner on one module presentation).
+    type: simple
+    type_params:
+      measure: enrolment_count
+
+  - name: completed_enrolments
+    label: Completed enrolments
+    description: Enrolments with a final result of Pass or Distinction.
+    type: simple
+    type_params:
+      measure: completed_enrolment_count
+
+  - name: withdrawn_enrolments
+    label: Withdrawn enrolments
+    description: Enrolments with a final result of Withdrawn.
+    type: simple
+    type_params:
+      measure: withdrawn_enrolment_count
+
+  - name: scored_submissions
+    label: Scored submissions
+    description: Assessment submissions with a score, excluding banked results.
+    type: simple
+    type_params:
+      measure: scored_submission_count
+
+  - name: total_assessment_score
+    label: Total assessment score
+    description: Sum of scores excluding banked results. Not useful on its own; the numerator of average_assessment_score.
+    type: simple
+    type_params:
+      measure: total_score
+
+  - name: timed_submissions
+    label: Timed submissions
+    description: Submissions with lateness known against a real deadline (not banked, due day not imputed).
+    type: simple
+    type_params:
+      measure: timed_submission_count
+
+  - name: on_time_submissions
+    label: On-time submissions
+    description: Timed submissions made on or before the due day.
+    type: simple
+    type_params:
+      measure: on_time_submission_count
+
+  - name: total_clicks
+    label: Total clicks
+    description: Total VLE clicks. Repeated source rows are summed in the fact, so this equals the raw total.
+    type: simple
+    type_params:
+      measure: click_count
+
+  # ---------------------------------------------------- headline metrics
+
+  - name: completion_rate
+    label: Completion rate
+    description: >
+      Share of enrolments that ended in Pass or Distinction. Numerator:
+      completed_enrolments. Denominator: all enrolments, including withdrawn
+      ones. Fail and Withdrawn both count as not completed. Grouped by time,
+      it uses the presentation start date (cohort). Slice by learner
+      attributes (as recorded at enrolment) or module presentation.
+    type: ratio
+    type_params:
+      numerator: completed_enrolments
+      denominator: enrolments
+
+  - name: withdrawal_rate
+    label: Withdrawal rate
+    description: >
+      Share of enrolments with a final result of Withdrawn. Denominator: all
+      enrolments. To compare with early engagement (early_active_days_band),
+      filter is_registered_on_day_28 = true, or learners who left early will
+      look disengaged because they had left (leakage).
+    type: ratio
+    type_params:
+      numerator: withdrawn_enrolments
+      denominator: enrolments
+
+  - name: average_assessment_score
+    label: Average assessment score
+    description: >
+      Mean score (0 to 100) of submitted assessments, excluding banked results
+      (scores carried over from an earlier presentation). Every scored
+      assessment counts equally, whatever its weight; slice by assessment_type
+      to separate tutor-marked, computer-marked and exams. Grouped by time, it
+      uses the submission date.
+    type: ratio
+    type_params:
+      numerator: total_assessment_score
+      denominator: scored_submissions
+
+  - name: on_time_submission_rate
+    label: On-time submission rate
+    description: >
+      Share of submissions made on or before the due day. Excludes banked
+      results (no submission in this presentation) and the exams whose due
+      day was imputed as the presentation end, so the rate only uses
+      recorded deadlines. Leaving them out changes little: exams are sat on
+      the day, so exams with a recorded date are almost all on time as well.
+      Slice by assessment_type; the overall rate is mostly CMA and TMA.
+      Grouped by time, it uses the submission date.
+    type: ratio
+    type_params:
+      numerator: on_time_submissions
+      denominator: timed_submissions
+
+  - name: active_learners
+    label: Active learners
+    description: >
+      Distinct learners with at least one VLE click in the period. Not
+      additive: the active learners in a month are fewer than the sum of each
+      day's. Group by activity_date at the grain you need (day, week, month).
+    type: simple
+    type_params:
+      measure: active_learner_count

@@ -94,6 +94,10 @@ final as (
         learner_versions.learner_key,
         enrolments.learner_id,
 
+        -- Cohort date: the start of the presentation. Always filled in, so it
+        -- is the time dimension for the enrolments semantic model.
+        calendar.presentation_start_date,
+
         -- Outcome. final_result is treated as the truth for withdrawal, even
         -- where unregistered_day disagrees (tested with severity warn).
         enrolments.final_result,
