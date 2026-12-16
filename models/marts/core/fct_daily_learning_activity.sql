@@ -8,8 +8,8 @@
 -- many source rows each fact row combines. Its distribution has a bump at 6
 -- and a sharp drop at 7 (see the model description).
 --
--- learner_key (to the SCD2 dim_learner) is added in step 5; until then the
--- fact carries learner_id.
+-- learner_key is the dim_learner version valid at the start of the
+-- enrolment's presentation (from int_enrolment_learner_version).
 
 with activity as (
 
@@ -20,6 +20,12 @@ with activity as (
 calendar as (
 
     select * from {{ ref('int_presentation_calendar') }}
+
+),
+
+learner_versions as (
+
+    select * from {{ ref('int_enrolment_learner_version') }}
 
 ),
 
@@ -48,6 +54,7 @@ final as (
             as module_presentation_key,
         {{ dbt_utils.generate_surrogate_key(['daily.learning_material_id']) }}
             as learning_material_key,
+        learner_versions.learner_key,
         daily.learner_id,
         calendar.presentation_start_date + daily.activity_day as activity_date,
         daily.activity_day,
@@ -61,6 +68,12 @@ final as (
     inner join calendar
         on  daily.module_code = calendar.module_code
         and daily.presentation_code = calendar.presentation_code
+    -- Many daily rows to one enrolment (unique per learner and presentation),
+    -- so this join cannot add rows either.
+    inner join learner_versions
+        on  daily.learner_id = learner_versions.learner_id
+        and daily.module_code = learner_versions.module_code
+        and daily.presentation_code = learner_versions.presentation_code
 
 )
 
