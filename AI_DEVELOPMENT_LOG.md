@@ -1,0 +1,8 @@
+# AI development log
+
+This project was built with Claude Code, with every model reviewed by hand. This log records each mistake Claude Code made, how it was caught and how it was fixed.
+
+| Date | Task | What Claude Code produced | What was wrong | How I caught it | Fix |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-03 | Step 4: design of `fct_assessment_submissions` | Proposed leaving `due_day` and `due_date` null for the 11 exams with no date in the source, which would leave `is_on_time` null for 2,865 exam submissions | The OULAD documentation defines what a missing exam date means: "If the information about the final exam date is missing, it is at the end of the last presentation week." The value was not unknown, so there was no reason to leave it null | Checked source: read the OULAD data description before approving the design | `dim_assessment` sets `due_day` to the presentation length for those exams and flags them with `is_due_day_imputed`; tests check that only exams are imputed. Result: 2,860 on time, 5 late |
+| 2026-12-03 | Step 4: profiling submissions against registration dates | Reported 115 submissions dated before the learner registered and 601 dated after they unregistered | Both counts included banked results, whose `submitted_day` is always -1, a placeholder rather than a real day. Excluding them gives 0 before registration and 588 after unregistration | Test result: the warn-level singular tests, which exclude banked results, returned 0 and 588, not 115 and 601 | Tests exclude banked results; the `fct_assessment_submissions` description gives the corrected counts and explains the 115 |

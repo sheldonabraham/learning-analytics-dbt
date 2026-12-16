@@ -27,10 +27,16 @@ final as (
         assessments.assessment_type = 'Exam' as is_exam,
 
         assessments.weight_pct,
-        assessments.due_day,
 
-        -- Null where due_day is null (11 exams): the date is not invented.
-        calendar.presentation_start_date + assessments.due_day as due_date
+        -- 11 exams have no date in the source. The OULAD documentation says a
+        -- missing final exam date means the exam is at the end of the last
+        -- presentation week, so use the presentation length. is_due_day_imputed
+        -- marks these rows.
+        coalesce(assessments.due_day, calendar.presentation_length_days) as due_day,
+        assessments.due_day is null as is_due_day_imputed,
+
+        calendar.presentation_start_date
+            + coalesce(assessments.due_day, calendar.presentation_length_days) as due_date
 
     from assessments
     -- Many assessments to one presentation, and calendar is unique per
