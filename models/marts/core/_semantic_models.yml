@@ -1,0 +1,220 @@
+# Semantic layer: how MetricFlow sees the star schema.
+#
+# Entities are the join keys. Facts point to the dimensions through the same
+# surrogate keys the relationships tests check, so learner attributes come
+# from the learner version valid at enrolment (dim_learner is SCD2).
+# Metrics are defined once here, in metrics.yml, instead of in every
+# dashboard or query.
+
+semantic_models:
+
+  # ---------------------------------------------------------------- facts
+
+  - name: enrolments
+    description: >
+      One row per learner per module presentation (fct_enrolments). Use for
+      outcomes: completion and withdrawal. Time dimension is the presentation
+      start date, so grouping by month or year gives cohorts.
+    model: ref('fct_enrolments')
+    defaults:
+      agg_time_dimension: presentation_start_date
+    entities:
+      - name: enrolment
+        type: primary
+        expr: learner_id || '-' || module_presentation_key
+      - name: learner
+        type: foreign
+        expr: learner_key
+      - name: module_presentation
+        type: foreign
+        expr: module_presentation_key
+    dimensions:
+      - name: presentation_start_date
+        type: time
+        type_params:
+          time_granularity: day
+      - name: final_result
+        type: categorical
+      - name: is_retake
+        type: categorical
+      - name: is_registered_on_day_28
+        type: categorical
+        description: >
+          True when the learner was still registered on day 28. Filter on it
+          when comparing early engagement with outcomes, to avoid leakage: a
+          learner who left in week 2 cannot click in week 3.
+      - name: early_active_days_band
+        type: categorical
+        description: Active days in days 0 to 27 of the presentation, banded 0, 1-5, 6-12, 13+.
+        expr: >
+          case
+            when active_days_first_4_weeks = 0 then '0'
+            when active_days_first_4_weeks <= 5 then '1-5'
+            when active_days_first_4_weeks <= 12 then '6-12'
+            else '13+'
+          end
+    measures:
+      - name: enrolment_count
+        description: Number of enrolments.
+        agg: sum
+        expr: 1
+      - name: completed_enrolment_count
+        description: Enrolments with a final result of Pass or Distinction.
+        agg: sum
+        expr: case when is_completed then 1 else 0 end
+      - name: withdrawn_enrolment_count
+        description: Enrolments with a final result of Withdrawn.
+        agg: sum
+        expr: case when is_withdrawn then 1 else 0 end
+
+  - name: assessment_submissions
+    description: >
+      One row per learner per assessment submitted (fct_assessment_submissions).
+      Use for scores and lateness. Time dimension is the submission date.
+    model: ref('fct_assessment_submissions')
+    defaults:
+      agg_time_dimension: submitted_date
+    entities:
+      - name: submission
+        type: primary
+        expr: learner_id || '-' || assessment_key
+      - name: learner
+        type: foreign
+        expr: learner_key
+      - name: assessment
+        type: foreign
+        expr: assessment_key
+      - name: module_presentation
+        type: foreign
+        expr: module_presentation_key
+    dimensions:
+      - name: submitted_date
+        type: time
+        type_params:
+          time_granularity: day
+      - name: is_banked
+        type: categorical
+    measures:
+      - name: scored_submission_count
+        description: Submissions with a score, excluding banked results.
+        agg: sum
+        expr: case when not is_banked and score is not null then 1 else 0 end
+      - name: total_score
+        description: Sum of scores, excluding banked results. Only for averaging.
+        agg: sum
+        expr: case when not is_banked then score end
+      - name: timed_submission_count
+        description: >
+          Submissions whose lateness is known against a real deadline: not
+          banked, and the due day was not imputed.
+        agg: sum
+        expr: case when is_on_time is not null and not is_due_day_imputed then 1 else 0 end
+      - name: on_time_submission_count
+        description: Timed submissions made on or before the due day.
+        agg: sum
+        expr: case when is_on_time and not is_due_day_imputed then 1 else 0 end
+
+  - name: daily_learning_activity
+    description: >
+      One row per learner per presentation per learning material per day with
+      clicks (fct_daily_learning_activity). Use for VLE engagement.
+    model: ref('fct_daily_learning_activity')
+    # No single-column key; this names the grain so its dimensions can be used.
+    primary_entity: learning_activity
+    defaults:
+      agg_time_dimension: activity_date
+    entities:
+      - name: learner
+        type: foreign
+        expr: learner_key
+      - name: module_presentation
+        type: foreign
+        expr: module_presentation_key
+      - name: learning_material
+        type: foreign
+        expr: learning_material_key
+    dimensions:
+      - name: activity_date
+        type: time
+        type_params:
+          time_granularity: day
+    measures:
+      - name: click_count
+        description: Total VLE clicks.
+        agg: sum
+        expr: clicks
+      - name: active_learner_count
+        description: Distinct learners with at least one click.
+        agg: count_distinct
+        expr: learner_id
+
+  # ----------------------------------------------------------- dimensions
+
+  - name: learners
+    description: >
+      Learner versions (dim_learner, SCD type 2). Facts join on learner_key,
+      the version valid on the presentation start date, so attributes are as
+      recorded at enrolment.
+    model: ref('dim_learner')
+    entities:
+      - name: learner
+        type: primary
+        expr: learner_key
+    dimensions:
+      - name: gender
+        type: categorical
+      - name: region
+        type: categorical
+      - name: highest_education
+        type: categorical
+      - name: imd_band
+        type: categorical
+      - name: age_band
+        type: categorical
+      - name: studied_credits
+        type: categorical
+      - name: has_disability
+        type: categorical
+
+  - name: module_presentations
+    description: One row per module presentation (dim_module_presentation).
+    model: ref('dim_module_presentation')
+    entities:
+      - name: module_presentation
+        type: primary
+        expr: module_presentation_key
+    dimensions:
+      - name: module_code
+        type: categorical
+      - name: presentation_code
+        type: categorical
+      - name: presentation_year
+        type: categorical
+      - name: presentation_start_month
+        type: categorical
+
+  - name: assessments
+    description: One row per assessment (dim_assessment).
+    model: ref('dim_assessment')
+    entities:
+      - name: assessment
+        type: primary
+        expr: assessment_key
+    dimensions:
+      - name: assessment_type
+        type: categorical
+      - name: is_exam
+        type: categorical
+      - name: is_due_day_imputed
+        type: categorical
+
+  - name: learning_materials
+    description: One row per VLE learning material (dim_learning_material).
+    model: ref('dim_learning_material')
+    entities:
+      - name: learning_material
+        type: primary
+        expr: learning_material_key
+    dimensions:
+      - name: activity_type
+        type: categorical

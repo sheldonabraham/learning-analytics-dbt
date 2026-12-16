@@ -161,6 +161,10 @@ models:
       assert_dim_date_covers_all_event_dates fails if one falls outside.
       Presentation weeks are not here, because they depend on the
       presentation; derive them from day offsets in the facts.
+      Also the time spine for the semantic layer: MetricFlow uses it to
+      group metrics by day, week, month, quarter or year.
+    time_spine:
+      standard_granularity_column: date_day
     data_tests:
       - dbt_utils.sequential_values:
           arguments:
@@ -170,6 +174,7 @@ models:
     columns:
       - name: date_day
         description: The calendar date. Primary key; facts join on it.
+        granularity: day
         data_tests: [unique, not_null]
       - name: calendar_year
         description: Calendar year, for example 2013.
@@ -533,6 +538,17 @@ models:
       - name: learner_id
         description: '{{ doc("learner_id") }} Kept as a readable natural key; join to dim_learner on learner_key.'
         data_tests: [not_null]
+      - name: presentation_start_date
+        description: >
+          {{ doc("presentation_start_date") }} The enrolment's cohort date and
+          the time dimension of the enrolments semantic model. Foreign key to
+          dim_date.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
       - name: final_result
         description: Outcome of the enrolment, Pass, Distinction, Fail or Withdrawn, as in the source.
         data_tests:

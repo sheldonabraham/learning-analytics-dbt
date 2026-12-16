@@ -1,0 +1,14 @@
+# Optional: MetricFlow CLI for querying the semantic layer locally.
+# Not installed in CI. Checked with the pins in requirements.txt: no conflicts.
+#
+#   pip install -r requirements-dev.txt
+#   dbt parse                      # writes target/semantic_manifest.json for the dev target
+#   mf validate-configs
+#   mf query --metrics completion_rate --group-by learner__age_band
+#
+# On Windows, set PYTHONUTF8=1 first, or mf fails with "cannot use a string
+# pattern on a bytes-like object" (its progress spinner prints emoji).
+# Run dbt parse with the same target mf uses: a manifest left by a ci build
+# points at learning_analytics_ci.duckdb.
+-r requirements.txt
+dbt-metricflow[dbt-duckdb]==0.16.0
