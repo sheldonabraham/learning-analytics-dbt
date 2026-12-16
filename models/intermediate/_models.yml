@@ -1,0 +1,40 @@
+version: 2
+
+models:
+  - name: int_presentation_calendar
+    description: >
+      Real calendar dates for each module presentation. Grain: one row per
+      module presentation. Key: module_code + presentation_code. The only
+      model that turns presentation codes into dates; every date in the marts
+      is presentation_start_date plus a day offset.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [module_code, presentation_code]
+      - dbt_utils.equal_rowcount:
+          arguments:
+            compare_model: ref('stg_oulad__courses')
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "presentation_end_date > presentation_start_date"
+    columns:
+      - name: module_code
+        description: '{{ doc("module_code") }}'
+        data_tests: [not_null]
+      - name: presentation_code
+        description: '{{ doc("presentation_code") }}'
+        data_tests: [not_null]
+      - name: presentation_year
+        description: Calendar year the presentation started.
+      - name: presentation_start_month
+        description: Month number the presentation started, 2 (February) or 10 (October).
+      - name: presentation_length_days
+        description: Length of the presentation in days.
+      - name: presentation_start_date
+        description: '{{ doc("presentation_start_date") }}'
+        data_tests: [not_null]
+      - name: presentation_end_date
+        description: >
+          Last day of the presentation: presentation_start_date plus
+          presentation_length_days. Inherits the start-date assumption.
+        data_tests: [not_null]
