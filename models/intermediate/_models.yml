@@ -38,3 +38,178 @@ models:
           Last day of the presentation: presentation_start_date plus
           presentation_length_days. Inherits the start-date assumption.
         data_tests: [not_null]
+
+  - name: int_learner_versions
+    description: >
+      SCD type 2 versions of each learner's attributes, rebuilt from
+      studentInfo. Grain: one row per learner per version. Key: learner_key
+      (hash of learner_id + valid_from). Holds the versioning logic that
+      dim_learner exposes; see dim_learner for the rules and caveats.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [learner_id, valid_from]
+    columns:
+      - name: learner_key
+        description: '{{ doc("surrogate_key") }} Hash of learner_id + valid_from.'
+        data_tests: [unique, not_null]
+      - name: learner_id
+        description: '{{ doc("learner_id") }}'
+        data_tests: [not_null]
+      - name: valid_from
+        description: '{{ doc("scd_valid_from") }}'
+        data_tests: [not_null]
+      - name: valid_to
+        description: '{{ doc("scd_valid_to") }}'
+        data_tests: [not_null]
+      - name: is_current
+        description: True for the learner's latest version.
+        data_tests: [not_null]
+      - name: version_number
+        description: 1 for the learner's first version, counting up.
+        data_tests: [not_null]
+      - name: gender
+        description: Tracked attribute (see dim_learner).
+      - name: region
+        description: Tracked attribute (see dim_learner).
+      - name: highest_education
+        description: Tracked attribute (see dim_learner).
+      - name: imd_band
+        description: Tracked attribute (see dim_learner). Null where missing.
+      - name: age_band
+        description: Tracked attribute (see dim_learner).
+      - name: studied_credits
+        description: Tracked attribute (see dim_learner).
+      - name: has_disability
+        description: Tracked attribute (see dim_learner).
+
+  - name: int_enrolment_learner_version
+    description: >
+      The dim_learner version for each enrolment. Grain: one row per learner
+      per module presentation. Key: learner_id + module_code +
+      presentation_code. The version is the one valid on the presentation's
+      start date. Every fact gets learner_key from here, so the lookup rule
+      lives in one place.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [learner_id, module_code, presentation_code]
+      # Every enrolment matches exactly one version: no enrolment lost by the
+      # inner join, none duplicated by the range join.
+      - dbt_utils.equal_rowcount:
+          arguments:
+            compare_model: ref('stg_oulad__student_info')
+    columns:
+      - name: learner_id
+        description: '{{ doc("learner_id") }}'
+        data_tests: [not_null]
+      - name: module_code
+        description: '{{ doc("module_code") }}'
+        data_tests: [not_null]
+      - name: presentation_code
+        description: '{{ doc("presentation_code") }}'
+        data_tests: [not_null]
+      - name: presentation_start_date
+        description: '{{ doc("presentation_start_date") }} The date used to pick the version.'
+        data_tests: [not_null]
+      - name: learner_key
+        description: '{{ doc("learner_key_fk") }}'
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('int_learner_versions')
+                field: learner_key
+
+  - name: int_learner_weekly_engagement
+    description: >
+      Weekly VLE engagement per enrolment. Grain: one row per learner per
+      module presentation per presentation week with at least one click.
+      Key: learner_id + module_code + presentation_code + presentation_week.
+      Week 0 is days 0 to 6; weeks before the start are negative. A missing
+      week means no clicks that week. Built from stg_oulad__student_vle, so
+      clicks include repeated source rows (see fct_daily_learning_activity).
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [learner_id, module_code, presentation_code, presentation_week]
+    columns:
+      - name: learner_id
+        description: '{{ doc("learner_id") }}'
+        data_tests: [not_null]
+      - name: module_code
+        description: '{{ doc("module_code") }}'
+        data_tests: [not_null]
+      - name: presentation_code
+        description: '{{ doc("presentation_code") }}'
+        data_tests: [not_null]
+      - name: presentation_week
+        description: Week of the presentation, floor(day / 7). Week 0 = days 0 to 6; negative before the start.
+        data_tests: [not_null]
+      - name: clicks
+        description: Total clicks that week, summed over every source row.
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 1
+      - name: active_days
+        description: Days that week with at least one click (1 to 7).
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 1
+                max_value: 7
+      - name: materials_used
+        description: Distinct learning materials clicked that week.
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 1
+
+unit_tests:
+  - name: test_int_learner_versions_scd2
+    description: >
+      Checks SCD2 versioning on hand-made enrolments: no change across
+      enrolments (one version), a change in studied_credits, two enrolments
+      starting the same day with different age bands (older band kept, one
+      point in time), null imd_band on both enrolments (no change), and a
+      learner with three versions.
+    model: int_learner_versions
+    given:
+      - input: ref('stg_oulad__student_info')
+        rows:
+          # Learner 1: same attributes twice -> 1 version.
+          - {learner_id: 1, module_code: 'AAA', presentation_code: '2013J', gender: 'F', region: 'Wales', highest_education: 'HE Qualification', imd_band: '20-30%', age_band: '0-35', studied_credits: 60, has_disability: false}
+          - {learner_id: 1, module_code: 'BBB', presentation_code: '2014J', gender: 'F', region: 'Wales', highest_education: 'HE Qualification', imd_band: '20-30%', age_band: '0-35', studied_credits: 60, has_disability: false}
+          # Learner 2: studied_credits changes -> 2 versions.
+          - {learner_id: 2, module_code: 'AAA', presentation_code: '2013J', gender: 'M', region: 'Scotland', highest_education: 'A Level or Equivalent', imd_band: '50-60%', age_band: '0-35', studied_credits: 60, has_disability: false}
+          - {learner_id: 2, module_code: 'BBB', presentation_code: '2014J', gender: 'M', region: 'Scotland', highest_education: 'A Level or Equivalent', imd_band: '50-60%', age_band: '0-35', studied_credits: 120, has_disability: false}
+          # Learner 3: two modules on the same day, age bands disagree -> 1 version, older band.
+          - {learner_id: 3, module_code: 'AAA', presentation_code: '2014J', gender: 'F', region: 'London Region', highest_education: 'Lower Than A Level', imd_band: '0-10%', age_band: '0-35', studied_credits: 120, has_disability: true}
+          - {learner_id: 3, module_code: 'BBB', presentation_code: '2014J', gender: 'F', region: 'London Region', highest_education: 'Lower Than A Level', imd_band: '0-10%', age_band: '35-55', studied_credits: 120, has_disability: true}
+          # Learner 4: imd_band null both times -> 1 version.
+          - {learner_id: 4, module_code: 'AAA', presentation_code: '2013J', gender: 'M', region: 'Ireland', highest_education: 'No Formal quals', imd_band: null, age_band: '35-55', studied_credits: 30, has_disability: false}
+          - {learner_id: 4, module_code: 'BBB', presentation_code: '2014J', gender: 'M', region: 'Ireland', highest_education: 'No Formal quals', imd_band: null, age_band: '35-55', studied_credits: 30, has_disability: false}
+          # Learner 5: credits change, then age band changes -> 3 versions.
+          - {learner_id: 5, module_code: 'AAA', presentation_code: '2013J', gender: 'F', region: 'North Region', highest_education: 'HE Qualification', imd_band: '90-100%', age_band: '0-35', studied_credits: 60, has_disability: false}
+          - {learner_id: 5, module_code: 'BBB', presentation_code: '2014B', gender: 'F', region: 'North Region', highest_education: 'HE Qualification', imd_band: '90-100%', age_band: '0-35', studied_credits: 90, has_disability: false}
+          - {learner_id: 5, module_code: 'AAA', presentation_code: '2014J', gender: 'F', region: 'North Region', highest_education: 'HE Qualification', imd_band: '90-100%', age_band: '35-55', studied_credits: 90, has_disability: false}
+      - input: ref('int_presentation_calendar')
+        rows:
+          - {module_code: 'AAA', presentation_code: '2013J', presentation_start_date: '2013-10-01'}
+          - {module_code: 'AAA', presentation_code: '2014J', presentation_start_date: '2014-10-01'}
+          - {module_code: 'BBB', presentation_code: '2014B', presentation_start_date: '2014-02-01'}
+          - {module_code: 'BBB', presentation_code: '2014J', presentation_start_date: '2014-10-01'}
+    expect:
+      rows:
+        - {learner_id: 1, version_number: 1, valid_from: '2013-10-01', valid_to: '9999-12-31', is_current: true, studied_credits: 60, age_band: '0-35'}
+        - {learner_id: 2, version_number: 1, valid_from: '2013-10-01', valid_to: '2014-10-01', is_current: false, studied_credits: 60, age_band: '0-35'}
+        - {learner_id: 2, version_number: 2, valid_from: '2014-10-01', valid_to: '9999-12-31', is_current: true, studied_credits: 120, age_band: '0-35'}
+        - {learner_id: 3, version_number: 1, valid_from: '2014-10-01', valid_to: '9999-12-31', is_current: true, studied_credits: 120, age_band: '35-55'}
+        - {learner_id: 4, version_number: 1, valid_from: '2013-10-01', valid_to: '9999-12-31', is_current: true, studied_credits: 30, age_band: '35-55'}
+        - {learner_id: 5, version_number: 1, valid_from: '2013-10-01', valid_to: '2014-02-01', is_current: false, studied_credits: 60, age_band: '0-35'}
+        - {learner_id: 5, version_number: 2, valid_from: '2014-02-01', valid_to: '2014-10-01', is_current: false, studied_credits: 90, age_band: '0-35'}
+        - {learner_id: 5, version_number: 3, valid_from: '2014-10-01', valid_to: '9999-12-31', is_current: true, studied_credits: 90, age_band: '35-55'}

@@ -1,0 +1,25 @@
+version: 2
+
+seeds:
+  - name: learner_profile
+    description: >
+      Small hand-edited file for the dbt snapshot demo (snp_learner_profile).
+      Grain: one row per learner. Key: learner_id. Three real OULAD learners
+      with their current age_band and studied_credits from dim_learner. Edit
+      a value and run dbt seed then dbt snapshot to see a new version
+      captured. Not used by any mart.
+    config:
+      column_types:
+        learner_id: integer
+        age_band: varchar
+        studied_credits: integer
+    columns:
+      - name: learner_id
+        description: '{{ doc("learner_id") }}'
+        data_tests: [unique, not_null]
+      - name: age_band
+        description: Age band, 0-35, 35-55 or 55<=.
+        data_tests: [not_null]
+      - name: studied_credits
+        description: Total credits the learner is studying.
+        data_tests: [not_null]
