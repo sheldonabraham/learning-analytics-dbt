@@ -8,7 +8,7 @@ Built with dbt Core and DuckDB, so anyone can clone it and run it locally for fr
 
 ![dbt lineage graph](docs/images/lineage.png)
 
-TODO(screenshot): save the lineage graph from `dbt docs serve` as `docs/images/lineage.png`. A generated text version is in [docs/lineage.md](docs/lineage.md).
+The full graph from `dbt docs`: sources (green) through staging, intermediate and marts to the semantic models and metrics (pink). A generated text version that GitHub renders is in [docs/lineage.md](docs/lineage.md).
 
 ```mermaid
 erDiagram
